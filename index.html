@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ระบบสต็อกสินค้า สนามชัย</title>
+  
+  <!-- Bootstrap 5 & Bootstrap Icons -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  
+  <!-- SweetAlert2 -->
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  
+  <!-- ไลบรารีสแกนบาร์โค้ดและ QR Code -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@ericblade/quagga2/dist/quagga.min.js"></script>
+
+  <style>
+    #loader-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background-color: rgba(0, 0, 0, 0.8);
+      z-index: 9999;
+      display: none;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      color: #ffffff;
+    }
+    #qr-reader {
+      width: 100%;
+      max-width: 500px;
+      background-color: #ffffff;
+      color: #212529;
+      border-radius: 10px;
+      padding: 10px;
+      overflow: hidden;
+    }
+    #qr-reader button {
+      margin: 4px;
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: 1px solid #0d6efd;
+      background-color: #0d6efd;
+      color: #ffffff;
+      cursor: pointer;
+    }
+    #qr-reader select {
+      padding: 5px;
+      border-radius: 6px;
+      margin-bottom: 8px;
+      max-width: 100%;
+    }
+  </style>
+</head>
+<body class="bg-dark text-light">
+
+  <!-- แถบหัวข้อหลัก (ตามดีไซน์เดิม) -->
+  <nav class="navbar sticky-top navbar-dark bg-primary shadow-sm">
+    <div class="container-fluid">
+      <a class="navbar-brand mx-auto fw-bold" href="#">
+        <span><i class="bi bi-upc-scan me-1"></i></span> ระบบสต็อกสินค้า สนามชัย
+      </a>
+    </div>
+  </nav>
+
+  <div class="container pb-5" style="max-width: 600px;">
+    <!-- ปุ่มรีเฟรชข้อมูลสินค้า -->
+    <div class="text-center my-3">
+      <button id="refresh-data-btn" class="btn btn-sm btn-outline-info">
+        <i class="bi bi-arrow-clockwise me-1"></i> อัปเดตข้อมูลสินค้า
+      </button>
+    </div>
+
+    <!-- หน้าจอ Loading -->
+    <div id="loader-overlay">
+      <div class="spinner-border text-light" role="status" style="width: 3rem; height: 3rem;"></div>
+      <p id="loader-text" class="mt-3 fs-5">กำลังประมวลผล...</p>
+    </div>
+
+    <!-- ส่วนสแกนบาร์โค้ด -->
+    <div id="scanner-section" class="text-center">
+      <h4 class="mt-2">กรุณาสแกนบาร์โค้ดสินค้า</h4>
+      <div id="qr-reader" class="mt-2 mx-auto shadow"></div>
+
+      <!-- ปุ่มแนบรูปบาร์โค้ดความแม่นยำสูง (รองรับทั้ง 1D Barcode และ QR Code) -->
+      <div class="mt-3 mx-auto" style="max-width: 500px;">
+        <input type="file" id="customBarcodeFile" accept="image/*" style="display:none;" />
+        <button type="button" id="customBarcodeBtn" class="btn btn-outline-light w-100">
+          <i class="bi bi-image me-1"></i> แนบรูปบาร์โค้ด / QR Code จากเครื่อง
+        </button>
+      </div>
+
+      <!-- ส่วนกรอกเลขบาร์โค้ดด้วยตนเอง -->
+      <div class="mt-3">
+        <a href="#" id="manual-entry-toggle" class="text-info text-decoration-none" onclick="toggleManualInput(event)">
+          <i class="bi bi-keyboard me-1"></i>กรอกเลขบาร์โค้ดด้วยตนเอง
+        </a>
+      </div>
+      <div id="manual-input-section" class="mt-2" style="display: none; max-width: 400px; margin: auto;">
+        <div class="input-group">
+          <input type="text" id="manualBarcode" class="form-control" placeholder="กรอกตัวเลขแล้วกดค้นหา...">
+          <button class="btn btn-primary" type="button" onclick="searchManually()">
+            <i class="bi bi-search"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ส่วนฟอร์มบันทึกสินค้าเข้า -->
+    <div id="form-section" style="display: none;">
+      <form id="InventoryForm">
+        <div id="productInfoArea" class="mt-3"></div>
+        
+        <div class="card my-3 bg-light text-dark shadow">
+          <div class="card-body">
+            <div class="mb-3">
+              <label for="employee" class="form-label fw-bold">
+                <i class="bi bi-person-badge-fill me-1"></i> ผู้รับสินค้า
+              </label>
+              <input type="text" class="form-control" id="employee" name="employee" required>
+            </div>
+            <div class="mb-3">
+              <label for="quantity" class="form-label fw-bold">
+                <i class="bi bi-box-seam-fill me-1"></i> จำนวน (ชิ้น)
+              </label>
+              <input type="number" class="form-control fs-4" id="quantity" name="quantity" inputmode="numeric" required>
+            </div>
+            <div class="mb-3">
+              <label for="formFile" class="form-label fw-bold">
+                <i class="bi bi-camera-fill me-1"></i> แนบรูปภาพ / ถ่ายรูป (ถ้ามี)
+              </label>
+              <input class="form-control" type="file" id="formFile" accept="image/*" onchange="handleFormImageSelect(event)">
+              
+              <!-- แสดงตัวอย่างรูปที่ย่อขนาดแล้ว -->
+              <div id="imagePreviewContainer" class="mt-2 text-center" style="display: none;">
+                <img id="imagePreview" src="" class="img-thumbnail" style="max-height: 200px;">
+                <div id="imageSizeInfo" class="small text-muted mt-1"></div>
+                <button type="button" class="btn btn-sm btn-outline-danger mt-1" onclick="clearAttachedImage()">
+                  ลบรูปภาพ
+                </button>
+              </div>
+            </div>
+            
+            <div class="d-grid gap-2 mt-4">
+              <button type="submit" class="btn btn-primary btn-lg">
+                <i class="bi bi-save-fill me-2"></i>บันทึกข้อมูล
+              </button>
+              <button type="button" class="btn btn-outline-secondary" onclick="resetToScanMode()">
+                <i class="bi bi-arrow-repeat me-2"></i>สแกนรายการใหม่
+              </button>
+            </div>
+          </div>
+        </div>
+        
+        <input type="hidden" id="productCode">
+        <input type="hidden" id="productId">
+        <input type="hidden" id="productName">
+        <input type="hidden" id="brand">
+        <input type="hidden" id="category">
+      </form>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // ❗ [สำคัญ] วางลิงก์ Web App (/exec) ของ Google Apps Script สาขาบางคล้า ที่นี่
+    // =========================================================================
+    const GAS_API_URL = "https://script.google.com/macros/s/AKfycbyV8IKpJ8oTyPxB4z30uBn0zOD7Z79EgClN74RzdtVgbFvm2DX1_n56PhH1rhds9o2mqA/exec";
+
+    let ALL_PRODUCTS = [];
+    let html5QrcodeScanner;
+    let isProductDataReady = false;
+    let isProcessing = false;
+    let RESIZED_IMAGE_DATA = null;
+
+    document.addEventListener("DOMContentLoaded", function() {
+      startScanner();
+      loadProducts(false);
+
+      document.getElementById('refresh-data-btn').addEventListener('click', () => loadProducts(true));
+      
+      document.getElementById('manualBarcode').addEventListener('keypress', e => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          searchManually();
+        }
+      });
+
+      // ผูกปุ่มแนบรูปบาร์โค้ด
+      const barcodeFileInput = document.getElementById('customBarcodeFile');
+      document.getElementById('customBarcodeBtn').addEventListener('click', () => {
+        barcodeFileInput.value = '';
+        barcodeFileInput.click();
+      });
+      barcodeFileInput.addEventListener('change', handleBarcodeImageUpload);
+
+      // ผูกการส่งฟอร์มบันทึกข้อมูล
+      document.getElementById('InventoryForm').addEventListener('submit', handleFormSubmit);
+    });
+
+    // 1. ดึงข้อมูลสินค้าจาก Google Apps Script API
+    async function loadProducts(forceRefresh = false) {
+      showLoading(true, forceRefresh ? "กำลังล้าง Cache และดึงข้อมูลใหม่..." : "กำลังเตรียมข้อมูล...");
+      try {
+        const action = forceRefresh ? "refreshProducts" : "getProducts";
+        const response = await fetch(`${GAS_API_URL}?action=${action}`);
+        const result = await response.json();
+
+        if (result.success) {
+          ALL_PRODUCTS = result.data || [];
+          isProductDataReady = true;
+          showLoading(false);
+          console.log(`Loaded ${ALL_PRODUCTS.length} products successfully.`);
+
+          if (forceRefresh) {
+            Swal.fire({
+              icon: 'success',
+              title: 'รีเฟรชสำเร็จ',
+              text: `ข้อมูลสินค้าอัปเดตแล้ว (${ALL_PRODUCTS.length} รายการ)`,
+              timer: 1500,
+              showConfirmButton: false
+            });
+          }
+        } else {
+          throw new Error(result.message || "ไม่สามารถโหลดข้อมูลสินค้าได้");
+        }
+      } catch (error) {
+        showLoading(false);
+        Swal.fire('เกิดข้อผิดพลาด', 'ไม่สามารถเชื่อมต่อฐานข้อมูลสินค้าได้ กรุณากดปุ่มอัปเดตข้อมูลหรือรีเฟรชหน้าจอ', 'error');
+      }
+    }
+
+    // 2. ส่งข้อมูลฟอร์มและรูปภาพไปบันทึกที่ Code.gs (ฟังก์ชัน processForm)
+    async function handleFormSubmit(e) {
+      e.preventDefault();
+      showLoading(true, "กำลังบันทึกข้อมูล...");
+
+      const formObject = {
+        product_id: document.getElementById("productId").value,
+        product_name: document.getElementById("productName").value,
+        brand: document.getElementById("brand").value,
+        product_category: document.getElementById("category").value,
+        quantity: document.getElementById("quantity").value,
+        employee: document.getElementById("employee").value,
+        productCode: document.getElementById("productCode").value,
+        imageFile: RESIZED_IMAGE_DATA ? {
+          base64Content: RESIZED_IMAGE_DATA.base64,
+          mimeType: RESIZED_IMAGE_DATA.mimeType,
+          fileName: RESIZED_IMAGE_DATA.fileName
+        } : null
+      };
+
+      try {
+        const response = await fetch(GAS_API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(formObject)
+        });
+        const result = await response.json();
+        showLoading(false);
+
+        if (result.success) {
+          Swal.fire({
+            icon: 'success',
+            title: 'บันทึกสำเร็จ',
+            text: 'บันทึกข้อมูลสินค้าและส่งแจ้งเตือนเรียบร้อยแล้ว',
+            timer: 1500,
+            showConfirmButton: false
+          }).then(() => {
+            resetToScanMode();
+          });
+        } else {
+          throw new Error(result.message || "บันทึกข้อมูลไม่สำเร็จ");
+        }
+      } catch (error) {
+        showLoading(false);
+        Swal.fire('เกิดข้อผิดพลาด', error.message || 'ไม่สามารถบันทึกข้อมูลได้', 'error');
+      }
+    }
+
+    // 3. ระบบสแกนกล้องสด
+    function startScanner() {
+      try {
+        if (!html5QrcodeScanner) {
+          html5QrcodeScanner = new Html5QrcodeScanner(
+            "qr-reader",
+            {
+              fps: 10,
+              qrbox: { width: 250, height: 250 },
+              rememberLastUsedCamera: true,
+              supportedScanTypes: [Html5QrcodeScanType.SCAN_TYPE_CAMERA]
+            },
+            false
+          );
+          html5QrcodeScanner.render((decodedText) => processBarcode(decodedText), () => {});
+        } else {
+          safeResumeScanner();
+        }
+      } catch (err) {
+        console.error("ไม่สามารถเริ่มตัวสแกนกล้องได้:", err);
+      }
+    }
+
+    function safePauseScanner() {
+      try {
+        if (html5QrcodeScanner && html5QrcodeScanner.getState() === 2) {
+          html5QrcodeScanner.pause();
+        }
+      } catch (e) {}
+    }
+
+    function safeResumeScanner() {
+      try {
+        if (html5QrcodeScanner && html5QrcodeScanner.getState() === 3) {
+          html5QrcodeScanner.resume();
+        }
+      } catch (e) {}
+    }
+
+    // 4. ระบบอ่านบาร์โค้ดจากไฟล์รูปภาพ (1D Barcode + QR Code)
+    function handleBarcodeImageUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      showLoading(true, "กำลังอ่านบาร์โค้ดจากรูปภาพ...");
+
+      resizeImageForUpload(file, 1000, 0.9, function(resized) {
+        Quagga.decodeSingle({
+          src: resized.dataUrl,
+          numOfWorkers: 0,
+          inputStream: { size: 1000 },
+          locate: true,
+          decoder: {
+            readers: [
+              "ean_reader",
+              "ean_8_reader",
+              "code_128_reader",
+              "code_39_reader",
+              "upc_reader",
+              "upc_e_reader"
+            ]
+          }
+        }, function(result) {
+          if (result && result.codeResult && result.codeResult.code) {
+            showLoading(false);
+            processBarcode(result.codeResult.code);
+          } else {
+            const tempId = "temp-file-reader";
+            if (!document.getElementById(tempId)) {
+              const div = document.createElement('div');
+              div.id = tempId;
+              div.style.display = 'none';
+              document.body.appendChild(div);
+            }
+            new Html5Qrcode(tempId).scanFile(file, false)
+              .then(code => {
+                showLoading(false);
+                processBarcode(code);
+              })
+              .catch(() => {
+                showLoading(false);
+                Swal.fire(
+                  'ไม่สามารถอ่านบาร์โค้ดได้',
+                  'กรุณาลองครอปภาพให้เห็นเฉพาะตัวบาร์โค้ดชัดเจน หรือพิมพ์ตัวเลขบาร์โค้ดแทน',
+                  'warning'
+                );
+              });
+          }
+        });
+      });
+    }
+
+    // 5. ค้นหาสินค้าและแสดงข้อมูลในฟอร์ม
+    function findProductByBarcode(barcode) {
+      return ALL_PRODUCTS.find(p => String(p.productCode).trim() === String(barcode).trim());
+    }
+
+    function processBarcode(decodedText) {
+      if (isProcessing) return;
+
+      if (!isProductDataReady) {
+        Swal.fire({
+          icon: 'info',
+          title: 'กรุณารอสักครู่',
+          text: 'ข้อมูลสินค้ายังไม่พร้อมใช้งาน',
+          timer: 1500,
+          showConfirmButton: false
+        });
+        return;
+      }
+
+      isProcessing = true;
+      safePauseScanner();
+
+      const productData = findProductByBarcode(decodedText);
+
+      if (productData) {
+        displayProductInfo(productData);
+        document.getElementById("productCode").value = productData.productCode;
+        document.getElementById("productId").value = productData.productId;
+        document.getElementById("productName").value = productData.productName;
+        document.getElementById("brand").value = productData.brand;
+        document.getElementById("category").value = productData.category;
+
+        document.getElementById('scanner-section').style.display = 'none';
+        document.getElementById('form-section').style.display = 'block';
+        document.getElementById("quantity").focus();
+        isProcessing = false;
+      } else {
+        Swal.fire('ไม่พบสินค้า', `ไม่พบบาร์โค้ดนี้ในระบบ: ${decodedText}`, 'error')
+          .then(() => {
+            isProcessing = false;
+            safeResumeScanner();
+          });
+      }
+    }
+
+    function displayProductInfo(productData) {
+      const infoArea = document.getElementById('productInfoArea');
+      infoArea.innerHTML = `
+        <div class="card bg-white text-dark border-primary shadow-sm">
+          <div class="card-body">
+            <h4 class="card-title text-primary"><i class="bi bi-box-seam me-1"></i> ${productData.brand || 'N/A'}</h4>
+            <h5 class="card-subtitle mb-3 text-muted">${productData.productName || 'N/A'}</h5>
+            <ul class="list-group list-group-flush mt-2">
+              <li class="list-group-item d-flex justify-content-between">
+                <strong>บาร์โค้ด:</strong>
+                <span class="font-monospace">${productData.productCode}</span>
+              </li>
+              <li class="list-group-item d-flex justify-content-between">
+                <strong>รหัสสินค้า:</strong>
+                <span>${productData.productId || '-'}</span>
+              </li>
+              <li class="list-group-item d-flex justify-content-between">
+                <strong>คงคลัง:</strong>
+                <span class="fw-bold fs-5 text-success">${productData.stock || 'N/A'}</span>
+              </li>
+            </ul>
+          </div>
+        </div>`;
+    }
+
+    // 6. แนบรูปภาพประกอบฟอร์ม + ย่อขนาดอัตโนมัติ
+    function handleFormImageSelect(event) {
+      const file = event.target.files[0];
+      if (!file) {
+        clearAttachedImage();
+        return;
+      }
+
+      resizeImageForUpload(file, 1024, 0.75, function(resizedResult) {
+        RESIZED_IMAGE_DATA = resizedResult;
+        document.getElementById('imagePreview').src = resizedResult.dataUrl;
+        document.getElementById('imageSizeInfo').textContent = `ขนาดหลังย่อ: ~${resizedResult.sizeKB} KB`;
+        document.getElementById('imagePreviewContainer').style.display = 'block';
+      });
+    }
+
+    function resizeImageForUpload(file, maxDimension, quality, callback) {
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        const img = new Image();
+        img.onload = function() {
+          let width = img.width;
+          let height = img.height;
+
+          if (width > height && width > maxDimension) {
+            height = Math.round((height * maxDimension) / width);
+            width = maxDimension;
+          } else if (height > maxDimension) {
+            width = Math.round((width * maxDimension) / height);
+            height = maxDimension;
+          }
+
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          const base64 = dataUrl.split(',')[1];
+          const sizeKB = Math.round((base64.length * 3) / 4 / 1024);
+
+          callback({
+            dataUrl: dataUrl,
+            base64: base64,
+            mimeType: 'image/jpeg',
+            fileName: file.name.replace(/\.[^/.]+$/, "") + ".jpg",
+            sizeKB: sizeKB
+          });
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function clearAttachedImage() {
+      RESIZED_IMAGE_DATA = null;
+      const fileInput = document.getElementById('formFile');
+      if (fileInput) fileInput.value = '';
+      document.getElementById('imagePreview').src = '';
+      document.getElementById('imagePreviewContainer').style.display = 'none';
+    }
+
+    // 7. ฟังก์ชันเสริม (รีเซ็ต, กรอกเอง, Loading)
+    function resetToScanMode() {
+      document.getElementById('form-section').style.display = 'none';
+      document.getElementById('InventoryForm').reset();
+      clearAttachedImage();
+      document.getElementById('scanner-section').style.display = 'block';
+      document.getElementById('manualBarcode').value = '';
+      isProcessing = false;
+      safeResumeScanner();
+    }
+
+    function toggleManualInput(event) {
+      event.preventDefault();
+      const manualSection = document.getElementById('manual-input-section');
+      manualSection.style.display = (manualSection.style.display === 'none') ? 'block' : 'none';
+      if (manualSection.style.display === 'block') {
+        document.getElementById('manualBarcode').focus();
+      }
+    }
+
+    function searchManually() {
+      const code = document.getElementById('manualBarcode').value.trim();
+      if (code) {
+        processBarcode(code);
+      }
+    }
+
+    function showLoading(isLoading, text = 'กำลังประมวลผล...') {
+      const loader = document.getElementById('loader-overlay');
+      if (loader) {
+        document.getElementById('loader-text').textContent = text;
+        loader.style.display = isLoading ? 'flex' : 'none';
+      }
+    }
+  </script>
+</body>
+</html>
